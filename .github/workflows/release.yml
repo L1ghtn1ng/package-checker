@@ -80,7 +80,8 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: |
           mkdir -p "dist/macos-${GOARCH}"
-          go build -ldflags "-s -w -X main.version=${GITHUB_REF_NAME} -X main.commit=${GITHUB_SHA} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o "dist/macos-${GOARCH}/package-checker" .
+          go build -trimpath -buildmode=pie -ldflags "-s -w -X main.version=${GITHUB_REF_NAME} -X main.commit=${GITHUB_SHA} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o "dist/macos-${GOARCH}/package-checker" .
+          env -u GOOS -u GOARCH go run ./internal/checkhardening "dist/macos-${GOARCH}/package-checker"
 
       - name: Create macOS pkg
         env:

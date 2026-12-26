@@ -9,6 +9,7 @@ builds:
     env:
       - CGO_ENABLED=0
     flags:
+      - -trimpath
       - -buildmode=pie
     goos:
       - linux
@@ -17,11 +18,17 @@ builds:
       - arm64
     ldflags:
       - -s -w -bindnow -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .Date }}
+    hooks:
+      # Fail the release before publishing if a binary lost its hardening.
+      post: env -u GOOS -u GOARCH go run ./internal/checkhardening "{{ .Path }}"
   - id: package-checker-non-linux
     main: .
     binary: package-checker
     env:
       - CGO_ENABLED=0
+    flags:
+      - -trimpath
+      - -buildmode=pie
     goos:
       - darwin
       - windows
@@ -30,6 +37,9 @@ builds:
       - arm64
     ldflags:
       - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .Date }}
+    hooks:
+      # Fail the release before publishing if a binary lost its hardening.
+      post: env -u GOOS -u GOARCH go run ./internal/checkhardening "{{ .Path }}"
 
 archives:
   - id: binaries
@@ -60,7 +70,7 @@ nfpms:
       - deb
       - rpm
       - archlinux
-    description: Scan package manifests for dependencies listed in Socket supply-chain attack campaigns.
+    description: Scan package manifests for malicious dependencies reported by Socket or osv.dev.
     maintainer: Package Checker Maintainers <opensource@example.invalid>
     bindir: /usr/local/bin
     homepage: https://github.com/L1ghtn1ng/package-checker

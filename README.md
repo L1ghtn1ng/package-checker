@@ -84,7 +84,17 @@ It gives a quick indication of whether a package is malicious and can help ident
 and is a good 2nd line of defense against malicious packages, as there are loads of new packages being published every day that are getting flagged as malicious.
 so its hard to keep up with all of them. This tool is a good way to keep up with the malicious packages as much as possible.
 
-Linux release binaries are built as PIE executables with immediate binding enabled so they expose `GNU_RELRO`, `BIND_NOW`, and `PIE` in the ELF metadata.
+## Binary hardening
+
+All builds are position-independent, exclude cgo (so no C code is linked in), and use `-trimpath` so that they contain no local build paths. In addition:
+
+- **Linux:** full RELRO (`GNU_RELRO` with `BIND_NOW`), a non-executable stack, and no segment that is both writable and executable.
+- **macOS:** PIE with a non-executable stack.
+- **Windows:** high-entropy ASLR and DEP.
+
+`internal/checkhardening` verifies these properties. CI runs it for every target, and a release fails before publishing if a binary does not pass. Run `make check-hardening` to check local builds.
+
+Go has no link-time optimisation (LTO) switch: its linker always works on the whole program and drops unreachable code. Control-flow protections such as Intel CET, Windows CFG and Arm PAC/BTI are not available in the Go toolchain.
 
 ## Dependencies
 Requires Go 1.27.x to build from source

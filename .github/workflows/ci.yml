@@ -94,32 +94,26 @@ jobs:
           - goos: linux
             goarch: amd64
             output: package-checker-linux-amd64
-            build_flags: -buildmode=pie
             ldflags: -bindnow
           - goos: linux
             goarch: arm64
             output: package-checker-linux-arm64
-            build_flags: -buildmode=pie
             ldflags: -bindnow
           - goos: darwin
             goarch: amd64
             output: package-checker-darwin-amd64
-            build_flags: ""
             ldflags: ""
           - goos: darwin
             goarch: arm64
             output: package-checker-darwin-arm64
-            build_flags: ""
             ldflags: ""
           - goos: windows
             goarch: amd64
             output: package-checker-windows-amd64.exe
-            build_flags: ""
             ldflags: ""
           - goos: windows
             goarch: arm64
             output: package-checker-windows-arm64.exe
-            build_flags: ""
             ldflags: ""
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -143,4 +137,7 @@ jobs:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-        run: go build ${{ matrix.build_flags }} -ldflags "${{ matrix.ldflags }}" -o "${{ runner.temp }}/${{ matrix.output }}" .
+        run: go build -trimpath -buildmode=pie -ldflags "${{ matrix.ldflags }}" -o "${{ runner.temp }}/${{ matrix.output }}" .
+
+      - name: Check binary hardening
+        run: go run ./internal/checkhardening "${{ runner.temp }}/${{ matrix.output }}"
