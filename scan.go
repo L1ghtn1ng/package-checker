@@ -9,7 +9,9 @@ import (
 	"strings"
 )
 
-func scanDirectory(dir string, entries []feedEntry) ([]finding, int, error) {
+// collectDependencies reads every supported manifest in dir, plus the packages
+// installed in node_modules, and reports how many files it scanned.
+func collectDependencies(dir string) ([]dependencyRef, int, error) {
 	manifests := []struct {
 		filename string
 		parser   func(string) ([]dependencyRef, error)
@@ -25,9 +27,7 @@ func scanDirectory(dir string, entries []feedEntry) ([]finding, int, error) {
 		{filename: "Cargo.lock", parser: parseCargoLock},
 	}
 
-	index := buildFeedIndex(entries)
-	findings := make([]finding, 0)
-	seen := map[string]struct{}{}
+	deps := make([]dependencyRef, 0)
 	scannedFiles := 0
 
 	for _, manifest := range manifests {
@@ -44,39 +44,43 @@ func scanDirectory(dir string, entries []feedEntry) ([]finding, int, error) {
 		}
 
 		scannedFiles++
-		deps, err := manifest.parser(path)
+		manifestDeps, err := manifest.parser(path)
 		if err != nil {
 			return nil, 0, err
 		}
-
-		findings = appendMatchingFindings(findings, seen, index, deps)
+		deps = append(deps, manifestDeps...)
 	}
 
-	nodeModulesFindings, nodeModulesScanned, err := scanNodeModules(filepath.Join(dir, "node_modules"), index, seen)
+	installed, err := collectNodeModules(filepath.Join(dir, "node_modules"))
 	if err != nil {
 		return nil, 0, err
 	}
-	if nodeModulesScanned > 0 {
-		scannedFiles += nodeModulesScanned
-		findings = append(findings, nodeModulesFindings...)
-	}
 
-	slices.SortFunc(findings, func(a, b finding) int {
+	return append(deps, installed...), scannedFiles + len(installed), nil
+}
+
+// matchFeed reports the dependencies that appear in the Socket feed.
+func matchFeed(deps []dependencyRef, entries []feedEntry) []finding {
+	index := buildFeedIndex(entries)
+	findings := make([]finding, 0)
+	seen := map[string]struct{}{}
+	for _, dep := range deps {
+		findings = appendMatchingFinding(findings, seen, index, dep)
+	}
+	return findings
+}
+
+func sortFindings(findings []finding) {
+	slices.SortStableFunc(findings, func(a, b finding) int {
 		if cmp := strings.Compare(a.Dependency.Source, b.Dependency.Source); cmp != 0 {
 			return cmp
 		}
 		return strings.Compare(a.Dependency.Name, b.Dependency.Name)
 	})
-
-	return findings, scannedFiles, nil
 }
 
-func appendMatchingFindings(findings []finding, seen map[string]struct{}, index feedIndex, deps []dependencyRef) []finding {
-	for _, dep := range deps {
-		findings = appendMatchingFinding(findings, seen, index, dep)
-	}
-
-	return findings
+func findingKey(dep dependencyRef) string {
+	return string(dep.Ecosystem) + "|" + dep.Source + "|" + normalizeDependencyName(dep.Ecosystem, dep.Name) + "|" + dep.Version + "|" + dep.VersionSpec
 }
 
 func appendMatchingFinding(findings []finding, seen map[string]struct{}, index feedIndex, dep dependencyRef) []finding {
@@ -85,7 +89,7 @@ func appendMatchingFinding(findings []finding, seen map[string]struct{}, index f
 		return findings
 	}
 
-	key := string(dep.Ecosystem) + "|" + dep.Source + "|" + normalizeDependencyName(dep.Ecosystem, dep.Name) + "|" + dep.Version + "|" + dep.VersionSpec
+	key := findingKey(dep)
 	if _, exists := seen[key]; exists {
 		return findings
 	}
@@ -96,29 +100,24 @@ func appendMatchingFinding(findings []finding, seen map[string]struct{}, index f
 	})
 }
 
-func scanNodeModules(nodeModulesPath string, index feedIndex, seen map[string]struct{}) ([]finding, int, error) {
-	if !index.hasEcosystem(ecosystemNPM) {
-		return nil, 0, nil
-	}
-
+func collectNodeModules(nodeModulesPath string) ([]dependencyRef, error) {
 	info, err := os.Stat(nodeModulesPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, 0, nil
+			return nil, nil
 		}
-		return nil, 0, fmt.Errorf("stat %s: %w", nodeModulesPath, err)
+		return nil, fmt.Errorf("stat %s: %w", nodeModulesPath, err)
 	}
 	if !info.IsDir() {
-		return nil, 0, nil
+		return nil, nil
 	}
 
 	packageDirs, err := nodeModulesPackageDirs(nodeModulesPath)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 
-	findings := make([]finding, 0)
-	scannedFiles := 0
+	deps := make([]dependencyRef, 0, len(packageDirs))
 	for _, packageDir := range packageDirs {
 		packageJSONPath := filepath.Join(packageDir.path, "package.json")
 		info, err := os.Stat(packageJSONPath)
@@ -126,7 +125,7 @@ func scanNodeModules(nodeModulesPath string, index feedIndex, seen map[string]st
 			if os.IsNotExist(err) {
 				continue
 			}
-			return nil, 0, fmt.Errorf("stat %s: %w", packageJSONPath, err)
+			return nil, fmt.Errorf("stat %s: %w", packageJSONPath, err)
 		}
 		if info.IsDir() {
 			continue
@@ -134,16 +133,15 @@ func scanNodeModules(nodeModulesPath string, index feedIndex, seen map[string]st
 
 		dep, err := parseInstalledPackageJSON(packageJSONPath, packageDir.name)
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		if dep.Name == "" {
 			continue
 		}
-		scannedFiles++
-		findings = appendMatchingFinding(findings, seen, index, dep)
+		deps = append(deps, dep)
 	}
 
-	return findings, scannedFiles, nil
+	return deps, nil
 }
 
 type nodeModulesPackageDir struct {
@@ -209,8 +207,15 @@ func isUsableNodeModulesDir(parent string, entry os.DirEntry) bool {
 	if entry.Type()&os.ModeSymlink == 0 {
 		return false
 	}
-	info, err := os.Stat(filepath.Join(parent, name))
-	return err == nil && info.IsDir()
+	path := filepath.Join(parent, name)
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	// pnpm links into a store that has its own node_modules directories. A link
+	// to anywhere else is a workspace package, which is local code.
+	target, err := filepath.EvalSymlinks(path)
+	return err == nil && strings.Contains(filepath.ToSlash(target), "/node_modules/")
 }
 
 type feedIndex struct {
@@ -252,10 +257,6 @@ func (f feedIndex) match(dep dependencyRef) (feedEntry, bool) {
 		}
 	}
 	return feedEntry{}, false
-}
-
-func (f feedIndex) hasEcosystem(kind ecosystem) bool {
-	return len(f.entries[kind]) > 0
 }
 
 func mapFeedPlatform(platform string) ecosystem {

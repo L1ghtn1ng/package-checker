@@ -22,6 +22,9 @@ func TestRunExitCodeMatch(t *testing.T) {
 
 	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Host == "api.osv.dev" {
+				return jsonResponse(req, http.StatusOK, `{"results":[{},{}]}`), nil
+			}
 			if strings.HasSuffix(req.URL.Path, "/16/packages") {
 				return jsonResponse(req, http.StatusOK, `[{"name":"badpkg","version":"1.0.0","type":"npm","date_published":"2026-03-29"}]`), nil
 			}
@@ -58,6 +61,9 @@ func TestRunExitCodeClean(t *testing.T) {
 
 	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Host == "api.osv.dev" {
+				return jsonResponse(req, http.StatusOK, `{"results":[{}]}`), nil
+			}
 			if strings.HasSuffix(req.URL.Path, "/16/packages") {
 				return jsonResponse(req, http.StatusOK, `[{"name":"badpkg","type":"pypi","date_published":"2026-03-29"}]`), nil
 			}

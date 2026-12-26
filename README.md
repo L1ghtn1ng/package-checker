@@ -1,6 +1,6 @@
 # package-checker
 
-`package-checker` scans package manifests in a project directory against Socket supply-chain attack campaign packages.
+`package-checker` scans package manifests in a project directory against Socket supply-chain attack campaign packages and the malicious package reports published on [osv.dev](https://osv.dev).
 
 Supported manifests:
 
@@ -36,6 +36,12 @@ Override the cache file location when needed:
 package-checker --dir /path/to/project --cache-file /tmp/package-checker-feed.json
 ```
 
+Scan without contacting osv.dev:
+
+```bash
+package-checker --dir /path/to/project --no-osv
+```
+
 Install the latest stable GitHub release and exit:
 
 ```bash
@@ -51,6 +57,17 @@ The updater reads the latest stable release from `L1ghtn1ng/package-checker`, se
 Package-managed installations remain package-managed: Debian, RPM, Arch Linux, and macOS package installations use their native package or installer command, requesting `sudo` when required. Standalone Linux and macOS archives are extracted to a private temporary file and replace the resolved executable atomically with rollback on verification failure. Windows executable updates use a side-by-side backup because a running executable can remain locked; any backup that cannot be removed immediately is cleaned up on the next invocation.
 
 Both the candidate and installed binary must report the requested release version. Updates only move to a strictly greater stable version, and the running process is never restarted after installation—the new binary is used on the next invocation. These checks prevent development builds, stale releases, and a newly installed binary from entering an update loop.
+
+## OSV malicious packages
+
+Every scan also looks up the project's dependencies through the [osv.dev API](https://google.github.io/osv.dev/api/) and reports the ones with a `MAL-` record from the [OpenSSF malicious-packages](https://github.com/ossf/malicious-packages) database, with a link to the advisory. Ordinary vulnerabilities (CVE, GHSA and similar) are not reported.
+
+- **What is sent:** the names of the project's dependencies, and their versions when pinned, go to `api.osv.dev`. This includes packages from private registries. Use `--no-osv` if those names must not leave your machine. npm workspace, `file:`, `link:` and `portal:` packages are not sent.
+- **Pinned dependencies** match when osv.dev lists that exact version as malicious.
+- **Unpinned npm and Python dependencies** match only when every version of the package is malicious. A range that merely allows a malicious version is not reported, so scan a lockfile or `node_modules` for precise results. Composer and Cargo constraints match any malicious version they allow.
+- **Private packages** are looked up by name, so one that shares its name with a malicious public package can be reported.
+- **Caching:** answers are cached for 6 hours next to the Socket feed cache (`malicious-feed-osv.json` by default, or the `--cache-file` name with `-osv` added), and only packages without a current answer are looked up. A package reported as malicious after it was cached is therefore not flagged until its entry expires; delete the file to check everything again.
+- **Failures:** if osv.dev cannot be reached, cached answers up to 7 days old are used with a warning. If some packages have no such answer and nothing malicious was found, the scan exits with code `2` instead of reporting a clean result. Matches that were found are still reported with exit code `1`, along with a warning.
 
 ## Notes
 

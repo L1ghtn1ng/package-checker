@@ -37,6 +37,7 @@ type packageLockManifest struct {
 type packageLockPackage struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
+	Link    bool   `json:"link"`
 }
 
 type packageLockDependency struct {
@@ -213,12 +214,14 @@ func parsePackageLock(path string) ([]dependencyRef, error) {
 	}
 
 	for packagePath, pkg := range manifest.Packages {
-		if packagePath == "" {
+		// Links and entries outside node_modules are the project's own workspace packages.
+		installedName := packageLockPackageName(packagePath)
+		if installedName == "" || pkg.Link {
 			continue
 		}
 		name := strings.TrimSpace(pkg.Name)
 		if name == "" {
-			name = packageLockPackageName(packagePath)
+			name = installedName
 		}
 		add(name, pkg.Version)
 	}
@@ -790,7 +793,8 @@ func readManifestFile(path string) ([]byte, error) {
 
 func packageLockPackageName(packagePath string) string {
 	parts := strings.Split(filepath.ToSlash(packagePath), "/")
-	for i, part := range parts {
+	// The last node_modules segment names the package; earlier ones are its parents.
+	for i, part := range slices.Backward(parts) {
 		if part != "node_modules" || i+1 >= len(parts) {
 			continue
 		}
@@ -839,6 +843,10 @@ func extractPythonRequirementName(requirement string) string {
 
 	candidate = strings.TrimSpace(candidate)
 	match := pythonRequirementPattern.FindString(candidate)
+	// A URL or file path such as https://host/pkg.whl or ./pkg.whl names no package.
+	if rest := candidate[len(match):]; strings.HasPrefix(rest, ":") || strings.HasPrefix(rest, "/") {
+		return ""
+	}
 	return strings.ToLower(match)
 }
 

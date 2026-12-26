@@ -7,6 +7,16 @@ import (
 	"testing"
 )
 
+func scanDirectory(dir string, entries []feedEntry) ([]finding, int, error) {
+	deps, scannedFiles, err := collectDependencies(dir)
+	if err != nil {
+		return nil, 0, err
+	}
+	findings := matchFeed(deps, entries)
+	sortFindings(findings)
+	return findings, scannedFiles, nil
+}
+
 func TestScanDirectoryMatchesSocketPackagesByEcosystemNameAndVersion(t *testing.T) {
 	t.Parallel()
 
@@ -456,5 +466,31 @@ func TestComparePrerelease(t *testing.T) {
 	}
 	if got := comparePrerelease("rc.1", "rc.1"); got != 0 {
 		t.Fatalf("comparePrerelease(rc.1, rc.1) = %d, want 0", got)
+	}
+}
+
+func TestCollectDependenciesSkipsWorkspaceLinksInNodeModules(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeTestFiles(t, dir, map[string]string{
+		"packages/local/package.json":                                `{"name":"local","version":"1.0.0"}`,
+		"node_modules/.pnpm/dep@2.0.0/node_modules/dep/package.json": `{"name":"dep","version":"2.0.0"}`,
+	})
+	for link, target := range map[string]string{
+		"local": filepath.Join(dir, "packages", "local"),
+		"dep":   filepath.Join(dir, "node_modules", ".pnpm", "dep@2.0.0", "node_modules", "dep"),
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, "node_modules", link)); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+
+	deps, _, err := collectDependencies(dir)
+	if err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	if got, want := dependencyNameVersions(deps), []string{"dep@2.0.0"}; !slices.Equal(got, want) {
+		t.Fatalf("unexpected deps: got %v want %v", got, want)
 	}
 }

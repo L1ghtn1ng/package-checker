@@ -124,7 +124,7 @@ func TestFetchSocketFeedPageRetriesTimeout(t *testing.T) {
 	var attempts atomic.Int32
 	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			if attempts.Add(1) < socketFeedMaxAttempts {
+			if attempts.Add(1) < feedMaxAttempts {
 				return nil, context.DeadlineExceeded
 			}
 			return jsonResponse(req, http.StatusOK, `[{"name":"recovered","type":"npm"}]`), nil
@@ -135,8 +135,8 @@ func TestFetchSocketFeedPageRetriesTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetch feed page: %v", err)
 	}
-	if attempts.Load() != socketFeedMaxAttempts {
-		t.Fatalf("unexpected attempts: got %d want %d", attempts.Load(), socketFeedMaxAttempts)
+	if attempts.Load() != feedMaxAttempts {
+		t.Fatalf("unexpected attempts: got %d want %d", attempts.Load(), feedMaxAttempts)
 	}
 	if len(entries) != 1 || entries[0].Name != "recovered" {
 		t.Fatalf("unexpected entries: %+v", entries)

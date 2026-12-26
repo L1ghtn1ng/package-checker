@@ -19,8 +19,8 @@ const socketFeedStartID = 16
 // Socket campaign IDs are sparse before the requested campaign 25 endpoint.
 const socketFeedMinimumStopID = 25
 const socketFeedConsecutiveNotFoundLimit = 3
-const socketFeedMaxAttempts = 3
-const socketFeedRetryInitialDelay = 250 * time.Millisecond
+const feedMaxAttempts = 3
+const feedRetryInitialDelay = 250 * time.Millisecond
 
 func loadFeed(ctx context.Context, client *http.Client, feedURL, cachePath string, now time.Time) ([]feedEntry, string, error) {
 	cache, cacheErr := readCachedFeed(cachePath)
@@ -86,22 +86,22 @@ func socketFeedPageURL(feedURL string, id int) string {
 
 func fetchSocketFeedPage(ctx context.Context, client *http.Client, feedURL string) ([]feedEntry, error) {
 	var lastErr error
-	for attempt := range socketFeedMaxAttempts {
+	for attempt := range feedMaxAttempts {
 		entries, retry, err := fetchSocketFeedPageOnce(ctx, client, feedURL)
 		if err == nil || !retry {
 			return entries, err
 		}
 		lastErr = err
 
-		if attempt == socketFeedMaxAttempts-1 {
+		if attempt == feedMaxAttempts-1 {
 			break
 		}
-		if err := waitForSocketFeedRetry(ctx, socketFeedRetryInitialDelay<<attempt); err != nil {
+		if err := waitForFeedRetry(ctx, feedRetryInitialDelay<<attempt); err != nil {
 			return nil, fmt.Errorf("wait to retry request: %w", err)
 		}
 	}
 
-	return nil, fmt.Errorf("request failed after %d attempts: %w", socketFeedMaxAttempts, lastErr)
+	return nil, fmt.Errorf("request failed after %d attempts: %w", feedMaxAttempts, lastErr)
 }
 
 func fetchSocketFeedPageOnce(ctx context.Context, client *http.Client, feedURL string) ([]feedEntry, bool, error) {
@@ -110,7 +110,7 @@ func fetchSocketFeedPageOnce(ctx context.Context, client *http.Client, feedURL s
 		return nil, false, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", socketFeedUserAgent())
+	req.Header.Set("User-Agent", feedUserAgent())
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -135,7 +135,7 @@ func fetchSocketFeedPageOnce(ctx context.Context, client *http.Client, feedURL s
 	return payload.entries(), false, nil
 }
 
-func socketFeedUserAgent() string {
+func feedUserAgent() string {
 	return binaryName + "/" + version
 }
 
@@ -152,7 +152,7 @@ func isRetryableFeedStatus(statusCode int) bool {
 	}
 }
 
-func waitForSocketFeedRetry(ctx context.Context, delay time.Duration) error {
+func waitForFeedRetry(ctx context.Context, delay time.Duration) error {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 
@@ -221,6 +221,10 @@ func readCachedFeed(cachePath string) (cachedFeed, error) {
 }
 
 func writeCachedFeed(cachePath string, cache cachedFeed) error {
+	return writeCacheFile(cachePath, cache)
+}
+
+func writeCacheFile(cachePath string, cache any) error {
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0o700); err != nil {
 		return fmt.Errorf("create cache dir: %w", err)
 	}

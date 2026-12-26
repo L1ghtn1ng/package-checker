@@ -145,4 +145,5 @@ type dependencyRef struct {
 type finding struct {
 	Dependency dependencyRef
 	Feed       feedEntry
+	Advisory   string
 }

@@ -51,7 +51,11 @@ func TestParsePackageLock(t *testing.T) {
 			"": {"name": "app", "version": "1.0.0"},
 			"node_modules/plain": {"version": "1.2.3"},
 			"node_modules/@scope/pkg": {"version": "4.5.6"},
-			"node_modules/named": {"name": "override-name", "version": "7.8.9"}
+			"node_modules/named": {"name": "override-name", "version": "7.8.9"},
+			"node_modules/plain/node_modules/nested": {"version": "9.9.9"},
+			"node_modules/plain/node_modules/@scope/deep": {"version": "8.8.8"},
+			"packages/local": {"name": "local", "version": "1.0.0"},
+			"node_modules/local": {"resolved": "packages/local", "link": true}
 		}
 	}`
 
@@ -65,7 +69,7 @@ func TestParsePackageLock(t *testing.T) {
 	}
 
 	got := dependencyNameVersions(deps)
-	want := []string{"@scope/pkg@4.5.6", "override-name@7.8.9", "plain@1.2.3"}
+	want := []string{"@scope/deep@8.8.8", "@scope/pkg@4.5.6", "nested@9.9.9", "override-name@7.8.9", "plain@1.2.3"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("unexpected deps: got %v want %v", got, want)
 	}
@@ -157,6 +161,9 @@ Flask==3.0
 -r other.txt
 -e git+https://github.com/example/project.git#egg=Editable_Pkg
 pkgname @ https://example.com/pkg.whl
+https://example.com/direct.whl
+./vendor/local.whl
+vendor/other.whl
 commented==1.2.3  # via pip-compile
 continued==2.3.4 \
 hashed==3.4.5 --hash=sha256:abc
